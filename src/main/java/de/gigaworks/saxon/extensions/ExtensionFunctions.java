@@ -1,4 +1,4 @@
-package de.schroe.saxon.extensions;
+package de.gigaworks.saxon.extensions;
 
 import net.sf.saxon.s9api.Processor;
 import net.sf.saxon.s9api.SaxonApiException;

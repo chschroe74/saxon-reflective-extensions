@@ -1,4 +1,4 @@
-package de.schroe.saxon.extensions;
+package de.gigaworks.saxon.extensions;
 
 import java.lang.annotation.Documented;
 import java.lang.annotation.ElementType;

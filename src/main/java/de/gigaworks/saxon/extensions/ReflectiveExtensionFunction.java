@@ -1,5 +1,7 @@
 package de.gigaworks.saxon.extensions;
 
+import net.sf.saxon.expr.Expression;
+import net.sf.saxon.expr.StaticContext;
 import net.sf.saxon.expr.XPathContext;
 import net.sf.saxon.lib.ExtensionFunctionCall;
 import net.sf.saxon.lib.ExtensionFunctionDefinition;
@@ -42,7 +44,11 @@ public final class ReflectiveExtensionFunction extends ExtensionFunctionDefiniti
         this.bindings = methods.stream()
                 .map(method -> {
                     method.setAccessible(true);
-                    return new MethodBinding(method, isStatic(method) ? null : target, hasContextParameter(method));
+                    return new MethodBinding(
+                            method,
+                            isStatic(method) ? null : target,
+                            hasSpecialParameter(method, XPathContext.class),
+                            hasSpecialParameter(method, StaticContext.class));
                 })
                 .toList();
     }
@@ -91,12 +97,19 @@ public final class ReflectiveExtensionFunction extends ExtensionFunctionDefiniti
     
     @Override
     public boolean dependsOnFocus() {
-        return bindings.stream().anyMatch(MethodBinding::injectContext);
+        return bindings.stream().anyMatch(MethodBinding::injectXPathContext);
     }
     
     @Override
     public ExtensionFunctionCall makeCallExpression() {
         return new ExtensionFunctionCall() {
+        
+            private StaticContext staticContext;
+            
+            @Override
+            public void supplyStaticContext(StaticContext staticContext, int locationId, Expression[] arguments) {
+                this.staticContext = staticContext;
+            }
             
             @Override
             public Sequence call(XPathContext context, Sequence[] arguments) throws XPathException {
@@ -107,11 +120,15 @@ public final class ReflectiveExtensionFunction extends ExtensionFunctionDefiniti
                     var method = binding.method();
                     var javaArguments = new Object[method.getParameterCount()];
                     var parameterTypes = method.getParameterTypes();
-                    var offset = 0;
+                    var offset = specialParameterCount(method);
                     
-                    if (binding.injectContext()) {
-                        javaArguments[0] = context;
-                        offset = 1;
+                    for (var i = 0; i < offset; i++) {
+                        if (parameterTypes[i] == XPathContext.class) {
+                            javaArguments[i] = context;
+                        }
+                        else {
+                            javaArguments[i] = staticContext;
+                        }
                     }
                     
                     for (var i = 0; i < arguments.length; i++) {
@@ -150,7 +167,7 @@ public final class ReflectiveExtensionFunction extends ExtensionFunctionDefiniti
     }
     
     static int visibleArity(Method method) {
-        return method.getParameterCount() - (hasContextParameter(method) ? 1 : 0);
+        return method.getParameterCount() - specialParameterCount(method);
     }
     
     static String functionName(Method method) {
@@ -176,14 +193,53 @@ public final class ReflectiveExtensionFunction extends ExtensionFunctionDefiniti
     
     private Class<?>[] visibleParameterTypes(MethodBinding binding) {
         var parameterTypes = binding.method().getParameterTypes();
-        if (!binding.injectContext()) {
-            return parameterTypes;
-        }
-        return Arrays.copyOfRange(parameterTypes, 1, parameterTypes.length);
+        return Arrays.copyOfRange(parameterTypes, specialParameterCount(binding.method()), parameterTypes.length);
     }
     
-    private static boolean hasContextParameter(Method method) {
-        return method.getParameterCount() > 0 && method.getParameterTypes()[0] == XPathContext.class;
+    private static int specialParameterCount(Method method) {
+        var parameterTypes = method.getParameterTypes();
+        var count = 0;
+        var hasXPathContext = false;
+        var hasStaticContext = false;
+        
+        while (count < parameterTypes.length && count < 2 && isSpecialParameterType(parameterTypes[count])) {
+            if (parameterTypes[count] == XPathContext.class) {
+                if (hasXPathContext) {
+                    throw new IllegalArgumentException("Duplicate XPathContext parameter on " + method);
+                }
+                hasXPathContext = true;
+            }
+            else {
+                if (hasStaticContext) {
+                    throw new IllegalArgumentException("Duplicate StaticContext parameter on " + method);
+                }
+                hasStaticContext = true;
+            }
+            count++;
+        }
+        
+        for (var i = count; i < parameterTypes.length; i++) {
+            if (isSpecialParameterType(parameterTypes[i])) {
+                throw new IllegalArgumentException(
+                        "XPathContext and StaticContext parameters must be declared before ordinary parameters on " + method);
+            }
+        }
+        
+        return count;
+    }
+    
+    private static boolean hasSpecialParameter(Method method, Class<?> parameterType) {
+        var parameterTypes = method.getParameterTypes();
+        for (var i = 0; i < specialParameterCount(method); i++) {
+            if (parameterTypes[i] == parameterType) {
+                return true;
+            }
+        }
+        return false;
+    }
+    
+    private static boolean isSpecialParameterType(Class<?> parameterType) {
+        return parameterType == XPathContext.class || parameterType == StaticContext.class;
     }
     
     private static boolean isStatic(Method method) {
@@ -193,7 +249,8 @@ public final class ReflectiveExtensionFunction extends ExtensionFunctionDefiniti
     private record MethodBinding(
             Method method,
             Object target,
-            boolean injectContext) {
+            boolean injectXPathContext,
+            boolean injectStaticContext) {
         
         private MethodBinding {
             Objects.requireNonNull(method, "method");

@@ -1,6 +1,7 @@
 package de.gigaworks.saxon.extensions;
 
 import net.sf.saxon.expr.XPathContext;
+import net.sf.saxon.expr.StaticContext;
 import net.sf.saxon.s9api.Processor;
 import net.sf.saxon.s9api.SaxonApiException;
 import net.sf.saxon.s9api.XdmItem;
@@ -40,6 +41,9 @@ class SaxonExtensionFunctionsTest {
         
         assertThat(evaluate(processor, "c:contextItemString()", context)).isEqualTo("Ada");
         assertThat(evaluate(processor, "c:contextItemString(' Lovelace')", context)).isEqualTo("Ada Lovelace");
+        assertThat(evaluate(processor, "c:hasStaticContext()", context)).isEqualTo("true");
+        assertThat(evaluate(processor, "c:dynamicThenStatic()", context)).isEqualTo("Ada:true");
+        assertThat(evaluate(processor, "c:staticThenDynamic()", context)).isEqualTo("true:Ada");
     }
     
     @Test
@@ -60,6 +64,15 @@ class SaxonExtensionFunctionsTest {
         assertThatExceptionOfType(IllegalArgumentException.class)
                 .isThrownBy(registration::extensionFunctions)
                 .withMessage(NoNamespace.class.getName() + " must be annotated with @Namespace");
+    }
+    
+    @Test
+    void rejectsSpecialContextParametersAfterOrdinaryParameters() {
+        var registration = SaxonExtensionFunctions.from(InvalidContextFunctions.class);
+        
+        assertThatExceptionOfType(IllegalArgumentException.class)
+                .isThrownBy(registration::extensionFunctions)
+                .withMessageContaining("XPathContext and StaticContext parameters must be declared before ordinary parameters");
     }
     
     private static String evaluate(Processor processor, String expression) throws SaxonApiException {
@@ -116,6 +129,18 @@ class SaxonExtensionFunctionsTest {
             return context.getContextItem().getStringValue() + suffix;
         }
         
+        public static boolean hasStaticContext(StaticContext staticContext) {
+            return staticContext != null && staticContext.getXPathVersion() > 0;
+        }
+        
+        public static String dynamicThenStatic(XPathContext context, StaticContext staticContext) {
+            return context.getContextItem().getStringValue() + ":" + (staticContext != null);
+        }
+        
+        public static String staticThenDynamic(StaticContext staticContext, XPathContext context) {
+            return (staticContext != null) + ":" + context.getContextItem().getStringValue();
+        }
+        
     }
     
     @Namespace(prefix = "i", uri = "urn:instance")
@@ -145,6 +170,15 @@ class SaxonExtensionFunctionsTest {
         
         public static String value() {
             return "value";
+        }
+        
+    }
+    
+    @Namespace(prefix = "bad", uri = "urn:bad")
+    public static final class InvalidContextFunctions {
+        
+        public static String invalid(String value, StaticContext staticContext) {
+            return value + staticContext;
         }
         
     }

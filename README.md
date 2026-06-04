@@ -98,11 +98,11 @@ SaxonExtensionFunctions.from(myFunctions)
 public static methods and public instance methods are registered. Instance
 methods are invoked on the supplied object.
 
-## XPathContext Injection
+## Context Injection
 
 The library uses Saxon's full extension function interface internally. A method
-can request Saxon's runtime `XPathContext` by declaring it as the first
-parameter:
+can request Saxon's runtime `XPathContext`, Saxon's compile-time
+`StaticContext`, or both by declaring them before ordinary function parameters.
 
 ```java
 @Namespace(prefix = "ctx", uri = "urn:context-functions")
@@ -116,19 +116,48 @@ public final class ContextFunctions {
         return context.getContextItem().getStringValue() + suffix;
     }
     
+    public static int xpathVersion(StaticContext staticContext) {
+        return staticContext.getXPathVersion();
+    }
+    
+    public static String contextItemAndVersion(XPathContext context, StaticContext staticContext) {
+        return context.getContextItem().getStringValue() + ":" + staticContext.getXPathVersion();
+    }
+    
 }
 ```
 
-The `XPathContext` parameter is injected automatically and is not visible as an
-XPath argument:
+The context parameters are injected automatically and are not visible as XPath
+arguments:
 
 ```xquery
 ctx:contextItemString()
 ctx:appendToContextItem(' Lovelace')
+ctx:xpathVersion()
+ctx:contextItemAndVersion()
 ```
 
-Only the first parameter is treated specially. A `XPathContext` parameter in any
-other position is treated like an ordinary unsupported Java parameter type.
+`XPathContext` and `StaticContext` may appear in either order, but only in the
+first two Java parameter positions. Ordinary XPath-visible parameters must come
+after them. These are valid:
+
+```java
+public static String a(XPathContext context, String value) { ... }
+
+public static String b(StaticContext staticContext, String value) { ... }
+
+public static String c(XPathContext context, StaticContext staticContext, String value) { ... }
+
+public static String d(StaticContext staticContext, XPathContext context, String value) { ... }
+```
+
+These are rejected:
+
+```java
+public static String invalid(String value, XPathContext context) { ... }
+
+public static String alsoInvalid(XPathContext context, String value, StaticContext staticContext) { ... }
+```
 
 ## Supported Types
 
@@ -166,8 +195,8 @@ public static String label(String value, int count) {
 }
 ```
 
-If a method has an injected `XPathContext` as its first parameter, that parameter
-does not count toward the XPath-visible arity.
+If a method has injected context parameters, those parameters do not count toward
+the XPath-visible arity.
 
 `@FunctionName` can also split Java overloads into different XPath function
 names:

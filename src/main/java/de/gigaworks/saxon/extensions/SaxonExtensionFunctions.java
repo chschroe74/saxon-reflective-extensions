@@ -13,9 +13,9 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
-public final class ExtensionFunctions {
+public final class SaxonExtensionFunctions {
     
-    private ExtensionFunctions() {
+    private SaxonExtensionFunctions() {
     }
     
     public static Registration from(Class<?> functionClass) {

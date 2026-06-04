@@ -14,13 +14,13 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
-class ExtensionFunctionsTest {
+class SaxonExtensionFunctionsTest {
     
     @Test
     void registersPublicStaticMethodsFromClass() throws SaxonApiException {
         var processor = new Processor(false);
         
-        ExtensionFunctions.from(StaticFunctions.class).registerWith(processor);
+        SaxonExtensionFunctions.from(StaticFunctions.class).registerWith(processor);
         
         assertThat(evaluate(processor, "t:greet('Ada')")).isEqualTo("Hello Ada");
         assertThat(evaluate(processor, "t:add(2, 3)")).isEqualTo("5");
@@ -33,7 +33,7 @@ class ExtensionFunctionsTest {
         var context = processor.newDocumentBuilder()
                 .build(new StreamSource(new StringReader("<name>Ada</name>")));
         
-        ExtensionFunctions.from(ContextFunctions.class).registerWith(processor);
+        SaxonExtensionFunctions.from(ContextFunctions.class).registerWith(processor);
         
         assertThat(evaluate(processor, "c:contextItemString()", context)).isEqualTo("Ada");
         assertThat(evaluate(processor, "c:contextItemString(' Lovelace')", context)).isEqualTo("Ada Lovelace");
@@ -43,7 +43,7 @@ class ExtensionFunctionsTest {
     void registersPublicStaticAndInstanceMethodsFromObject() throws SaxonApiException {
         var processor = new Processor(false);
         
-        ExtensionFunctions.from(new InstanceFunctions("Dr. ")).registerWith(processor);
+        SaxonExtensionFunctions.from(new InstanceFunctions("Dr. ")).registerWith(processor);
         
         assertThat(evaluate(processor, "i:title('Ada')")).isEqualTo("Dr. Ada");
         assertThat(evaluate(processor, "i:half(25)")).isEqualTo("12.5");
@@ -52,7 +52,7 @@ class ExtensionFunctionsTest {
     
     @Test
     void requiresNamespaceAnnotation() {
-        var registration = ExtensionFunctions.from(NoNamespace.class);
+        var registration = SaxonExtensionFunctions.from(NoNamespace.class);
         
         assertThatExceptionOfType(IllegalArgumentException.class)
                 .isThrownBy(registration::extensionFunctions)

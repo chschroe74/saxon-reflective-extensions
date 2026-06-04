@@ -19,7 +19,7 @@ Register all public static methods on a class:
 ```java
 var processor = new Processor(false);
 
-ExtensionFunctions
+SaxonExtensionFunctions
         .from(MyStaticFunctions.class)
         .registerWith(processor);
 ```
@@ -30,7 +30,7 @@ Register public static methods plus public instance methods on an object:
 var processor = new Processor(false);
 var myFunctions = new MyFunctions();
 
-ExtensionFunctions
+SaxonExtensionFunctions
         .from(myFunctions)
         .registerWith(processor);
 ```
@@ -64,7 +64,7 @@ namespace in the usual way.
 When registering a class:
 
 ```java
-ExtensionFunctions.from(MyStaticFunctions.class)
+SaxonExtensionFunctions.from(MyStaticFunctions.class)
 ```
 
 only public static methods are registered.
@@ -72,7 +72,7 @@ only public static methods are registered.
 When registering an object:
 
 ```java
-ExtensionFunctions.from(myFunctions)
+SaxonExtensionFunctions.from(myFunctions)
 ```
 
 public static methods and public instance methods are registered. Instance

@@ -8,6 +8,7 @@ import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -47,23 +48,27 @@ public final class ExtensionFunctions {
         public List<ReflectiveExtensionFunction> extensionFunctions() {
             var namespace = namespace();
             var signatures = new HashSet<FunctionSignature>();
-            var functions = new ArrayList<ReflectiveExtensionFunction>();
+            var methodsByName = new LinkedHashMap<String, List<Method>>();
             
             for (var method : sortedPublicMethods()) {
                 if (!isRegisterable(method)) {
                     continue;
                 }
                 
-                var signature = new FunctionSignature(method.getName(), method.getParameterCount());
+                var signature = new FunctionSignature(method.getName(), ReflectiveExtensionFunction.visibleArity(method));
                 if (!signatures.add(signature)) {
                     throw new IllegalArgumentException(
-                            "Duplicate extension function " + method.getName() + "/" + method.getParameterCount()
+                            "Duplicate extension function " + method.getName() + "/" + ReflectiveExtensionFunction.visibleArity(method)
                                     + " on " + functionClass.getName());
                 }
                 
-                functions.add(new ReflectiveExtensionFunction(namespace, method, Modifier.isStatic(method.getModifiers()) ? null : target));
+                methodsByName.computeIfAbsent(method.getName(), ignored -> new ArrayList<>()).add(method);
             }
             
+            var functions = new ArrayList<ReflectiveExtensionFunction>();
+            for (var methods : methodsByName.values()) {
+                functions.add(new ReflectiveExtensionFunction(namespace, methods, target));
+            }
             return List.copyOf(functions);
         }
         

@@ -1,9 +1,13 @@
 package de.gigaworks.saxon.extensions;
 
+import net.sf.saxon.expr.XPathContext;
 import net.sf.saxon.s9api.Processor;
 import net.sf.saxon.s9api.SaxonApiException;
+import net.sf.saxon.s9api.XdmItem;
 import org.junit.jupiter.api.Test;
 
+import javax.xml.transform.stream.StreamSource;
+import java.io.StringReader;
 import java.math.BigDecimal;
 import java.util.List;
 
@@ -21,6 +25,18 @@ class ExtensionFunctionsTest {
         assertThat(evaluate(processor, "t:greet('Ada')")).isEqualTo("Hello Ada");
         assertThat(evaluate(processor, "t:add(2, 3)")).isEqualTo("5");
         assertThat(evaluate(processor, "string-join(t:tokens(), ' ')")).isEqualTo("a b c");
+    }
+    
+    @Test
+    void injectsXPathContextWhenFirstMethodParameterDeclaresIt() throws SaxonApiException {
+        var processor = new Processor(false);
+        var context = processor.newDocumentBuilder()
+                .build(new StreamSource(new StringReader("<name>Ada</name>")));
+        
+        ExtensionFunctions.from(ContextFunctions.class).registerWith(processor);
+        
+        assertThat(evaluate(processor, "c:contextItemString()", context)).isEqualTo("Ada");
+        assertThat(evaluate(processor, "c:contextItemString(' Lovelace')", context)).isEqualTo("Ada Lovelace");
     }
     
     @Test
@@ -44,10 +60,15 @@ class ExtensionFunctionsTest {
     }
     
     private static String evaluate(Processor processor, String expression) throws SaxonApiException {
+        return evaluate(processor, expression, null);
+    }
+    
+    private static String evaluate(Processor processor, String expression, XdmItem context) throws SaxonApiException {
         var compiler = processor.newXPathCompiler();
         compiler.declareNamespace("t", "urn:test");
+        compiler.declareNamespace("c", "urn:context");
         compiler.declareNamespace("i", "urn:instance");
-        return compiler.evaluateSingle(expression, null).getStringValue();
+        return compiler.evaluateSingle(expression, context).getStringValue();
     }
     
     @Namespace(prefix = "t", uri = "urn:test")
@@ -63,6 +84,19 @@ class ExtensionFunctionsTest {
         
         public static List<String> tokens() {
             return List.of("a", "b", "c");
+        }
+        
+    }
+    
+    @Namespace(prefix = "c", uri = "urn:context")
+    public static final class ContextFunctions {
+        
+        public static String contextItemString(XPathContext context) {
+            return context.getContextItem().getStringValue();
+        }
+        
+        public static String contextItemString(XPathContext context, String suffix) {
+            return context.getContextItem().getStringValue() + suffix;
         }
         
     }

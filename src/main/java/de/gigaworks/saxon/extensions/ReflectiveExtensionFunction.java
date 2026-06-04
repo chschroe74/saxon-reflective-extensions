@@ -1,15 +1,17 @@
 package de.gigaworks.saxon.extensions;
 
-import net.sf.saxon.s9api.ExtensionFunction;
-import net.sf.saxon.s9api.ItemType;
-import net.sf.saxon.s9api.OccurrenceIndicator;
-import net.sf.saxon.s9api.QName;
+import net.sf.saxon.expr.XPathContext;
+import net.sf.saxon.lib.ExtensionFunctionCall;
+import net.sf.saxon.lib.ExtensionFunctionDefinition;
+import net.sf.saxon.om.Sequence;
+import net.sf.saxon.om.StructuredQName;
 import net.sf.saxon.s9api.SaxonApiException;
-import net.sf.saxon.s9api.SequenceType;
 import net.sf.saxon.s9api.XdmAtomicValue;
 import net.sf.saxon.s9api.XdmItem;
 import net.sf.saxon.s9api.XdmNode;
 import net.sf.saxon.s9api.XdmValue;
+import net.sf.saxon.trans.XPathException;
+import net.sf.saxon.value.SequenceType;
 
 import javax.xml.transform.Source;
 import java.lang.reflect.InvocationTargetException;
@@ -20,62 +22,162 @@ import java.net.URI;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 
-public final class ReflectiveExtensionFunction implements ExtensionFunction {
+public final class ReflectiveExtensionFunction extends ExtensionFunctionDefinition {
     
     private final Namespace namespace;
-    private final Method method;
-    private final Object target;
+    private final List<MethodBinding> bindings;
     
     ReflectiveExtensionFunction(Namespace namespace, Method method, Object target) {
+        this(namespace, List.of(method), target);
+    }
+    
+    ReflectiveExtensionFunction(Namespace namespace, List<Method> methods, Object target) {
         this.namespace = namespace;
-        this.method = method;
-        this.target = target;
-        this.method.setAccessible(true);
+        this.bindings = methods.stream()
+                .map(method -> {
+                    method.setAccessible(true);
+                    return new MethodBinding(method, isStatic(method) ? null : target, hasContextParameter(method));
+                })
+                .toList();
     }
     
     @Override
-    public QName getName() {
-        return new QName(namespace.prefix(), namespace.uri(), method.getName());
+    public StructuredQName getFunctionQName() {
+        return new StructuredQName(namespace.prefix(), namespace.uri(), localName());
     }
     
     @Override
-    public SequenceType getResultType() {
-        return TypeMapping.sequenceTypeForReturn(method.getReturnType());
+    public int getMinimumNumberOfArguments() {
+        return bindings.stream()
+                .map(MethodBinding::method)
+                .mapToInt(ReflectiveExtensionFunction::visibleArity)
+                .min()
+                .orElse(0);
+    }
+    
+    @Override
+    public int getMaximumNumberOfArguments() {
+        return bindings.stream()
+                .map(MethodBinding::method)
+                .mapToInt(ReflectiveExtensionFunction::visibleArity)
+                .max()
+                .orElse(0);
     }
     
     @Override
     public SequenceType[] getArgumentTypes() {
-        return Arrays.stream(method.getParameterTypes())
+        if (bindings.size() > 1) {
+            var argumentTypes = new SequenceType[getMaximumNumberOfArguments()];
+            Arrays.fill(argumentTypes, SequenceType.ANY_SEQUENCE);
+            return argumentTypes;
+        }
+        return Arrays.stream(visibleParameterTypes(bindings.getFirst()))
                 .map(TypeMapping::sequenceTypeForParameter)
                 .toArray(SequenceType[]::new);
     }
     
     @Override
-    public XdmValue call(XdmValue[] arguments) throws SaxonApiException {
-        try {
-            var javaArguments = new Object[arguments.length];
-            var parameterTypes = method.getParameterTypes();
-            for (var i = 0; i < arguments.length; i++) {
-                javaArguments[i] = TypeMapping.toJava(arguments[i], parameterTypes[i]);
+    public SequenceType getResultType(SequenceType[] suppliedArgumentTypes) {
+        return bindingForArity(suppliedArgumentTypes.length)
+                .map(binding -> TypeMapping.sequenceTypeForReturn(binding.method().getReturnType()))
+                .orElse(SequenceType.ANY_SEQUENCE);
+    }
+    
+    @Override
+    public boolean dependsOnFocus() {
+        return bindings.stream().anyMatch(MethodBinding::injectContext);
+    }
+    
+    @Override
+    public ExtensionFunctionCall makeCallExpression() {
+        return new ExtensionFunctionCall() {
+            
+            @Override
+            public Sequence call(XPathContext context, Sequence[] arguments) throws XPathException {
+                var binding = bindingForArity(arguments.length)
+                        .orElseThrow(() -> new XPathException("No Java method registered for extension function "
+                                + getFunctionQName().getEQName() + " with " + arguments.length + " argument(s)"));
+                try {
+                    var method = binding.method();
+                    var javaArguments = new Object[method.getParameterCount()];
+                    var parameterTypes = method.getParameterTypes();
+                    var offset = 0;
+                    
+                    if (binding.injectContext()) {
+                        javaArguments[0] = context;
+                        offset = 1;
+                    }
+                    
+                    for (var i = 0; i < arguments.length; i++) {
+                        javaArguments[i + offset] = TypeMapping.toJava(XdmValue.wrap(arguments[i]), parameterTypes[i + offset]);
+                    }
+                    return TypeMapping.toXdm(method.invoke(binding.target(), javaArguments)).getUnderlyingValue();
+                }
+                catch (InvocationTargetException exception) {
+                    var cause = exception.getCause();
+                    if (cause instanceof XPathException xPathException) {
+                        throw xPathException;
+                    }
+                    if (cause instanceof SaxonApiException saxonApiException) {
+                        throw new XPathException(saxonApiException);
+                    }
+                    throw new XPathException("Extension function " + binding.method() + " failed", cause);
+                }
+                catch (ReflectiveOperationException |
+                       IllegalArgumentException |
+                       SaxonApiException exception) {
+                    throw new XPathException("Could not invoke extension function " + binding.method(), exception);
+                }
             }
-            return TypeMapping.toXdm(method.invoke(target, javaArguments));
-        }
-        catch (InvocationTargetException exception) {
-            var cause = exception.getCause();
-            if (cause instanceof SaxonApiException saxonApiException) {
-                throw saxonApiException;
-            }
-            throw new SaxonApiException("Extension function " + method + " failed", cause);
-        }
-        catch (ReflectiveOperationException |
-               IllegalArgumentException exception) {
-            throw new SaxonApiException("Could not invoke extension function " + method, exception);
-        }
+            
+        };
     }
     
     public Method method() {
-        return method;
+        return bindings.getFirst().method();
+    }
+    
+    static int visibleArity(Method method) {
+        return method.getParameterCount() - (hasContextParameter(method) ? 1 : 0);
+    }
+    
+    private String localName() {
+        return bindings.getFirst().method().getName();
+    }
+    
+    private java.util.Optional<MethodBinding> bindingForArity(int arity) {
+        return bindings.stream()
+                .filter(binding -> visibleArity(binding.method()) == arity)
+                .findFirst();
+    }
+    
+    private Class<?>[] visibleParameterTypes(MethodBinding binding) {
+        var parameterTypes = binding.method().getParameterTypes();
+        if (!binding.injectContext()) {
+            return parameterTypes;
+        }
+        return Arrays.copyOfRange(parameterTypes, 1, parameterTypes.length);
+    }
+    
+    private static boolean hasContextParameter(Method method) {
+        return method.getParameterCount() > 0 && method.getParameterTypes()[0] == XPathContext.class;
+    }
+    
+    private static boolean isStatic(Method method) {
+        return java.lang.reflect.Modifier.isStatic(method.getModifiers());
+    }
+    
+    private record MethodBinding(
+            Method method,
+            Object target,
+            boolean injectContext) {
+        
+        private MethodBinding {
+            Objects.requireNonNull(method, "method");
+        }
+        
     }
     
     private static final class TypeMapping {
@@ -89,7 +191,7 @@ public final class ReflectiveExtensionFunction implements ExtensionFunction {
         
         static SequenceType sequenceTypeForReturn(Class<?> type) {
             if (type == Void.TYPE || type == Void.class) {
-                return SequenceType.makeSequenceType(ItemType.ANY_ITEM, OccurrenceIndicator.ZERO);
+                return SequenceType.EMPTY_SEQUENCE;
             }
             return sequenceType(type, occurrenceForReturn(type));
         }
@@ -199,55 +301,55 @@ public final class ReflectiveExtensionFunction implements ExtensionFunction {
             throw new SaxonApiException("Unsupported extension function return type: " + result.getClass().getName());
         }
         
-        private static SequenceType sequenceType(Class<?> type, OccurrenceIndicator occurrence) {
+        private static SequenceType sequenceType(Class<?> type, Occurrence occurrence) {
             if (type == XdmValue.class || type.isArray() || Iterable.class.isAssignableFrom(type)) {
-                return SequenceType.makeSequenceType(ItemType.ANY_ITEM, OccurrenceIndicator.ZERO_OR_MORE);
+                return SequenceType.ANY_SEQUENCE;
             }
             if (type == XdmItem.class) {
-                return SequenceType.makeSequenceType(ItemType.ANY_ITEM, occurrence);
+                return occurrence == Occurrence.ONE ? SequenceType.SINGLE_ITEM : SequenceType.OPTIONAL_ITEM;
             }
             if (type == XdmNode.class) {
-                return SequenceType.makeSequenceType(ItemType.ANY_NODE, occurrence);
+                return occurrence == Occurrence.ONE ? SequenceType.SINGLE_NODE : SequenceType.OPTIONAL_NODE;
             }
             if (type == String.class || type == URI.class) {
-                return SequenceType.makeSequenceType(ItemType.STRING, occurrence);
+                return occurrence == Occurrence.ONE ? SequenceType.SINGLE_STRING : SequenceType.OPTIONAL_STRING;
             }
             if (type == boolean.class || type == Boolean.class) {
-                return SequenceType.makeSequenceType(ItemType.BOOLEAN, occurrence);
+                return occurrence == Occurrence.ONE ? SequenceType.SINGLE_BOOLEAN : SequenceType.OPTIONAL_BOOLEAN;
             }
             if (isInteger(type) || type == BigInteger.class) {
-                return SequenceType.makeSequenceType(ItemType.INTEGER, occurrence);
+                return occurrence == Occurrence.ONE ? SequenceType.SINGLE_INTEGER : SequenceType.OPTIONAL_INTEGER;
             }
             if (type == float.class || type == Float.class) {
-                return SequenceType.makeSequenceType(ItemType.FLOAT, occurrence);
+                return occurrence == Occurrence.ONE ? SequenceType.SINGLE_FLOAT : SequenceType.OPTIONAL_FLOAT;
             }
             if (type == double.class || type == Double.class) {
-                return SequenceType.makeSequenceType(ItemType.DOUBLE, occurrence);
+                return occurrence == Occurrence.ONE ? SequenceType.SINGLE_DOUBLE : SequenceType.OPTIONAL_DOUBLE;
             }
             if (type == BigDecimal.class) {
-                return SequenceType.makeSequenceType(ItemType.DECIMAL, occurrence);
+                return occurrence == Occurrence.ONE ? SequenceType.SINGLE_DECIMAL : SequenceType.OPTIONAL_DECIMAL;
             }
             throw new IllegalArgumentException("Unsupported extension function type: " + type.getName());
         }
         
-        private static OccurrenceIndicator occurrenceForParameter(Class<?> type) {
+        private static Occurrence occurrenceForParameter(Class<?> type) {
             if (type.isPrimitive()) {
-                return OccurrenceIndicator.ONE;
+                return Occurrence.ONE;
             }
             if (type == XdmValue.class || type.isArray() || Iterable.class.isAssignableFrom(type)) {
-                return OccurrenceIndicator.ZERO_OR_MORE;
+                return Occurrence.ZERO_OR_MORE;
             }
-            return OccurrenceIndicator.ZERO_OR_ONE;
+            return Occurrence.ZERO_OR_ONE;
         }
         
-        private static OccurrenceIndicator occurrenceForReturn(Class<?> type) {
+        private static Occurrence occurrenceForReturn(Class<?> type) {
             if (type.isArray() || Iterable.class.isAssignableFrom(type) || type == XdmValue.class) {
-                return OccurrenceIndicator.ZERO_OR_MORE;
+                return Occurrence.ZERO_OR_MORE;
             }
             if (type.isPrimitive()) {
-                return OccurrenceIndicator.ONE;
+                return Occurrence.ONE;
             }
-            return OccurrenceIndicator.ZERO_OR_ONE;
+            return Occurrence.ZERO_OR_ONE;
         }
         
         private static boolean isInteger(Class<?> type) {
@@ -312,6 +414,14 @@ public final class ReflectiveExtensionFunction implements ExtensionFunction {
         private interface AtomicConverter<T> {
             
             T convert(XdmItem item) throws SaxonApiException;
+            
+        }
+        
+        private enum Occurrence {
+            
+            ONE,
+            ZERO_OR_ONE,
+            ZERO_OR_MORE
             
         }
         

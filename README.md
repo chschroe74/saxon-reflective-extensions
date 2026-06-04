@@ -2,26 +2,153 @@
 
 Reflective Java extension function registration for Saxon-HE.
 
+Saxon-HE supports Java extension functions through Saxon's explicit extension
+function APIs. This library adds a small reflective layer so that public Java
+methods can be registered directly as extension functions.
+
+## Requirements
+
+- Java 21
+- Maven
+- Saxon-HE 12.x
+
+## Usage
+
+Register all public static methods on a class:
+
 ```java
-var proc = new Processor(false);
+var processor = new Processor(false);
 
 ExtensionFunctions
         .from(MyStaticFunctions.class)
-        .registerWith(proc);
+        .registerWith(processor);
 ```
 
-`from(Class<?>)` registers all public static methods. `from(Object)` registers
-public static methods plus public instance methods on the supplied object.
+Register public static methods plus public instance methods on an object:
+
+```java
+var processor = new Processor(false);
+var myFunctions = new MyFunctions();
+
+ExtensionFunctions
+        .from(myFunctions)
+        .registerWith(processor);
+```
 
 Function classes must declare a namespace:
 
 ```java
 @Namespace(prefix = "my", uri = "urn:my-functions")
 public final class MyStaticFunctions {
+    
     public static String hello(String name) {
         return "Hello " + name;
     }
+    
 }
 ```
 
-The method name becomes the extension function local name.
+The Java method name becomes the XPath function local name. With the class above,
+the method can be called as:
+
+```xquery
+my:hello('Ada')
+```
+
+The namespace prefix declared in `@Namespace` is used when registering the
+function name with Saxon. XPath or XSLT callers still need to declare the
+namespace in the usual way.
+
+## Static And Instance Methods
+
+When registering a class:
+
+```java
+ExtensionFunctions.from(MyStaticFunctions.class)
+```
+
+only public static methods are registered.
+
+When registering an object:
+
+```java
+ExtensionFunctions.from(myFunctions)
+```
+
+public static methods and public instance methods are registered. Instance
+methods are invoked on the supplied object.
+
+## XPathContext Injection
+
+The library uses Saxon's full extension function interface internally. A method
+can request Saxon's runtime `XPathContext` by declaring it as the first
+parameter:
+
+```java
+@Namespace(prefix = "ctx", uri = "urn:context-functions")
+public final class ContextFunctions {
+    
+    public static String contextItemString(XPathContext context) {
+        return context.getContextItem().getStringValue();
+    }
+    
+    public static String appendToContextItem(XPathContext context, String suffix) {
+        return context.getContextItem().getStringValue() + suffix;
+    }
+    
+}
+```
+
+The `XPathContext` parameter is injected automatically and is not visible as an
+XPath argument:
+
+```xquery
+ctx:contextItemString()
+ctx:appendToContextItem(' Lovelace')
+```
+
+Only the first parameter is treated specially. A `XPathContext` parameter in any
+other position is treated like an ordinary unsupported Java parameter type.
+
+## Supported Types
+
+The current conversion layer supports these Java parameter and return types:
+
+- `String`
+- `boolean` / `Boolean`
+- `byte` / `Byte`
+- `short` / `Short`
+- `int` / `Integer`
+- `long` / `Long`
+- `float` / `Float`
+- `double` / `Double`
+- `BigInteger`
+- `BigDecimal`
+- `URI`
+- `XdmValue`
+- `XdmItem`
+- `XdmNode`
+
+Return values may also be arrays or `Iterable<?>` values containing supported
+item types. `null` and `void` are returned as the empty sequence.
+
+## Overloads
+
+Methods with the same name are supported when their XPath-visible arity differs:
+
+```java
+public static String label(String value) {
+    return value;
+}
+
+public static String label(String value, int count) {
+    return value.repeat(count);
+}
+```
+
+If a method has an injected `XPathContext` as its first parameter, that parameter
+does not count toward the XPath-visible arity.
+
+Java overloads with the same method name and the same XPath-visible arity are
+rejected, even if their Java parameter types differ. XPath function dispatch is
+based on function name and arity, not Java overload resolution.

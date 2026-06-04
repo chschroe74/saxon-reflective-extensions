@@ -13,21 +13,45 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
+/**
+ * Entry point for registering Java methods as Saxon extension functions.
+ * <p>
+ * Use {@link #from(Class)} to register public static methods from a class, or
+ * {@link #from(Object)} to register public static methods plus public instance
+ * methods on a supplied object.
+ */
 public final class SaxonExtensionFunctions {
     
     private SaxonExtensionFunctions() {
     }
     
+    /**
+     * Creates a registration for all public static methods declared by the
+     * supplied function class.
+     *
+     * @param functionClass class annotated with {@link Namespace}
+     * @return registration that can be applied to a Saxon {@link Processor}
+     */
     public static Registration from(Class<?> functionClass) {
         Objects.requireNonNull(functionClass, "functionClass");
         return new Registration(functionClass, null);
     }
     
+    /**
+     * Creates a registration for public static methods and public instance
+     * methods on the supplied object.
+     *
+     * @param functions object whose class is annotated with {@link Namespace}
+     * @return registration that can be applied to a Saxon {@link Processor}
+     */
     public static Registration from(Object functions) {
         Objects.requireNonNull(functions, "functions");
         return new Registration(functions.getClass(), functions);
     }
     
+    /**
+     * Prepared reflective extension function registration.
+     */
     public static final class Registration {
         
         private final Class<?> functionClass;
@@ -38,6 +62,13 @@ public final class SaxonExtensionFunctions {
             this.target = target;
         }
         
+        /**
+         * Registers the reflected extension functions with the supplied Saxon
+         * processor.
+         *
+         * @param processor Saxon processor to register with
+         * @throws SaxonApiException if Saxon rejects an extension function
+         */
         public void registerWith(Processor processor) throws SaxonApiException {
             Objects.requireNonNull(processor, "processor");
             for (var function : extensionFunctions()) {
@@ -45,6 +76,12 @@ public final class SaxonExtensionFunctions {
             }
         }
         
+        /**
+         * Builds the Saxon extension function definitions without registering
+         * them.
+         *
+         * @return immutable list of reflected extension function definitions
+         */
         public List<ReflectiveExtensionFunction> extensionFunctions() {
             var namespace = namespace();
             var signatures = new HashSet<FunctionSignature>();

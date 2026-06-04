@@ -24,6 +24,10 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 
+/**
+ * Saxon full-interface extension function definition backed by one or more
+ * reflected Java methods with the same XPath-visible function name.
+ */
 public final class ReflectiveExtensionFunction extends ExtensionFunctionDefinition {
     
     private final Namespace namespace;
@@ -135,6 +139,12 @@ public final class ReflectiveExtensionFunction extends ExtensionFunctionDefiniti
         };
     }
     
+    /**
+     * Returns the first reflected Java method backing this extension function
+     * definition.
+     *
+     * @return reflected Java method
+     */
     public Method method() {
         return bindings.getFirst().method();
     }

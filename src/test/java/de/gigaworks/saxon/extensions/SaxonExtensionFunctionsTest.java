@@ -5,12 +5,14 @@ import net.sf.saxon.expr.StaticContext;
 import net.sf.saxon.s9api.Processor;
 import net.sf.saxon.s9api.SaxonApiException;
 import net.sf.saxon.s9api.XdmItem;
+import net.sf.saxon.s9api.XdmMap;
 import org.junit.jupiter.api.Test;
 
 import javax.xml.transform.stream.StreamSource;
 import java.io.StringReader;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
@@ -29,6 +31,8 @@ class SaxonExtensionFunctionsTest {
         assertThat(evaluate(processor, "t:renamed('Ada')")).isEqualTo("Renamed Ada");
         assertThat(evaluate(processor, "t:label('Ada')")).isEqualTo("Ada");
         assertThat(evaluate(processor, "t:repeatedLabel('Ada', 3)")).isEqualTo("AdaAdaAda");
+        assertThat(evaluate(processor, "t:mapValue(map {'name': 'Ada'})")).isEqualTo("Ada");
+        assertThat(evaluate(processor, "t:createMap()?name")).isEqualTo("Ada");
     }
     
     @Test
@@ -114,6 +118,14 @@ class SaxonExtensionFunctionsTest {
         @FunctionName("repeatedLabel")
         public static String label(String value, int count) {
             return value.repeat(count);
+        }
+        
+        public static String mapValue(XdmMap map) {
+            return map.get("name").itemAt(0).getStringValue();
+        }
+        
+        public static XdmMap createMap() {
+            return XdmMap.makeMap(Map.of("name", "Ada"));
         }
         
     }

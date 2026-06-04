@@ -5,11 +5,13 @@ import net.sf.saxon.expr.StaticContext;
 import net.sf.saxon.expr.XPathContext;
 import net.sf.saxon.lib.ExtensionFunctionCall;
 import net.sf.saxon.lib.ExtensionFunctionDefinition;
+import net.sf.saxon.ma.map.MapType;
 import net.sf.saxon.om.Sequence;
 import net.sf.saxon.om.StructuredQName;
 import net.sf.saxon.s9api.SaxonApiException;
 import net.sf.saxon.s9api.XdmAtomicValue;
 import net.sf.saxon.s9api.XdmItem;
+import net.sf.saxon.s9api.XdmMap;
 import net.sf.saxon.s9api.XdmNode;
 import net.sf.saxon.s9api.XdmValue;
 import net.sf.saxon.trans.XPathException;
@@ -278,6 +280,9 @@ public final class ReflectiveExtensionFunction extends ExtensionFunctionDefiniti
             if (type == XdmValue.class) {
                 return value;
             }
+            if (type == XdmMap.class) {
+                return singleItem(value, type);
+            }
             if (type == XdmItem.class) {
                 return singleItem(value, type);
             }
@@ -380,6 +385,9 @@ public final class ReflectiveExtensionFunction extends ExtensionFunctionDefiniti
         }
         
         private static SequenceType sequenceType(Class<?> type, Occurrence occurrence) {
+            if (type == XdmMap.class) {
+                return occurrence == Occurrence.ONE ? MapType.SINGLE_MAP_ITEM : MapType.OPTIONAL_MAP_ITEM;
+            }
             if (type == XdmValue.class || type.isArray() || Iterable.class.isAssignableFrom(type)) {
                 return SequenceType.ANY_SEQUENCE;
             }

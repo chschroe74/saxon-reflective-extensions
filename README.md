@@ -176,10 +176,31 @@ The current conversion layer supports these Java parameter and return types:
 - `URI`
 - `XdmValue`
 - `XdmItem`
+- `XdmMap`
 - `XdmNode`
 
 Return values may also be arrays or `Iterable<?>` values containing supported
 item types. `null` and `void` are returned as the empty sequence.
+
+`XdmMap` represents an XPath/XSLT 3 map. Its keys are `XdmAtomicValue` instances
+and its values are `XdmValue` instances, because XPath map values can be
+arbitrary sequences:
+
+```xquery
+map(xs:anyAtomicType, item()*)
+```
+
+Example:
+
+```java
+public static String name(XdmMap map) {
+    return map.get("name").itemAt(0).getStringValue();
+}
+
+public static XdmMap person() {
+    return XdmMap.makeMap(Map.of("name", "Ada"));
+}
+```
 
 ## Overloads
 

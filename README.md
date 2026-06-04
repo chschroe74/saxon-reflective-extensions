@@ -55,6 +55,26 @@ the method can be called as:
 my:hello('Ada')
 ```
 
+The exposed function name can be overridden with `@FunctionName`:
+
+```java
+@Namespace(prefix = "my", uri = "urn:my-functions")
+public final class MyStaticFunctions {
+    
+    @FunctionName("greeting")
+    public static String hello(String name) {
+        return "Hello " + name;
+    }
+    
+}
+```
+
+This registers the method as:
+
+```xquery
+my:greeting('Ada')
+```
+
 The namespace prefix declared in `@Namespace` is used when registering the
 function name with Saxon. XPath or XSLT callers still need to declare the
 namespace in the usual way.
@@ -148,6 +168,27 @@ public static String label(String value, int count) {
 
 If a method has an injected `XPathContext` as its first parameter, that parameter
 does not count toward the XPath-visible arity.
+
+`@FunctionName` can also split Java overloads into different XPath function
+names:
+
+```java
+public static String label(String value) {
+    return value;
+}
+
+@FunctionName("repeatedLabel")
+public static String label(String value, int count) {
+    return value.repeat(count);
+}
+```
+
+These methods are exposed as separate XPath functions:
+
+```xquery
+my:label('Ada')
+my:repeatedLabel('Ada', 3)
+```
 
 Java overloads with the same method name and the same XPath-visible arity are
 rejected, even if their Java parameter types differ. XPath function dispatch is

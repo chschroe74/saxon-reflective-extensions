@@ -55,14 +55,15 @@ public final class SaxonExtensionFunctions {
                     continue;
                 }
                 
-                var signature = new FunctionSignature(method.getName(), ReflectiveExtensionFunction.visibleArity(method));
+                var functionName = ReflectiveExtensionFunction.functionName(method);
+                var signature = new FunctionSignature(functionName, ReflectiveExtensionFunction.visibleArity(method));
                 if (!signatures.add(signature)) {
                     throw new IllegalArgumentException(
-                            "Duplicate extension function " + method.getName() + "/" + ReflectiveExtensionFunction.visibleArity(method)
+                            "Duplicate extension function " + functionName + "/" + ReflectiveExtensionFunction.visibleArity(method)
                                     + " on " + functionClass.getName());
                 }
                 
-                methodsByName.computeIfAbsent(method.getName(), ignored -> new ArrayList<>()).add(method);
+                methodsByName.computeIfAbsent(functionName, ignored -> new ArrayList<>()).add(method);
             }
             
             var functions = new ArrayList<ReflectiveExtensionFunction>();

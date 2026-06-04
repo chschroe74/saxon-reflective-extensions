@@ -25,6 +25,9 @@ class SaxonExtensionFunctionsTest {
         assertThat(evaluate(processor, "t:greet('Ada')")).isEqualTo("Hello Ada");
         assertThat(evaluate(processor, "t:add(2, 3)")).isEqualTo("5");
         assertThat(evaluate(processor, "string-join(t:tokens(), ' ')")).isEqualTo("a b c");
+        assertThat(evaluate(processor, "t:renamed('Ada')")).isEqualTo("Renamed Ada");
+        assertThat(evaluate(processor, "t:label('Ada')")).isEqualTo("Ada");
+        assertThat(evaluate(processor, "t:repeatedLabel('Ada', 3)")).isEqualTo("AdaAdaAda");
     }
     
     @Test
@@ -84,6 +87,20 @@ class SaxonExtensionFunctionsTest {
         
         public static List<String> tokens() {
             return List.of("a", "b", "c");
+        }
+        
+        @FunctionName("renamed")
+        public static String originalName(String name) {
+            return "Renamed " + name;
+        }
+        
+        public static String label(String value) {
+            return value;
+        }
+        
+        @FunctionName("repeatedLabel")
+        public static String label(String value, int count) {
+            return value.repeat(count);
         }
         
     }

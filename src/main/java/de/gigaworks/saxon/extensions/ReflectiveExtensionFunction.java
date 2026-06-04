@@ -143,8 +143,19 @@ public final class ReflectiveExtensionFunction extends ExtensionFunctionDefiniti
         return method.getParameterCount() - (hasContextParameter(method) ? 1 : 0);
     }
     
+    static String functionName(Method method) {
+        var functionName = method.getAnnotation(FunctionName.class);
+        if (functionName == null) {
+            return method.getName();
+        }
+        if (functionName.value().isBlank()) {
+            throw new IllegalArgumentException("@FunctionName value must not be blank on " + method);
+        }
+        return functionName.value();
+    }
+    
     private String localName() {
-        return bindings.getFirst().method().getName();
+        return functionName(bindings.getFirst().method());
     }
     
     private java.util.Optional<MethodBinding> bindingForArity(int arity) {

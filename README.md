@@ -243,3 +243,9 @@ my:repeatedLabel('Ada', 3)
 Java overloads with the same method name and the same XPath-visible arity are
 rejected, even if their Java parameter types differ. XPath function dispatch is
 based on function name and arity, not Java overload resolution.
+
+## License
+
+Copyright 2026 Christian Schroeder.
+
+Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE).
